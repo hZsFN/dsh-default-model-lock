@@ -7,13 +7,13 @@
     "cordis.patch.yml"
   ],
   "clientArtifact": "lib/client.js",
-  "clientNotes": "手写 `window.__ModuleLoader__.load({ id, inject, apply, factory })` 模块，无构建步骤。client/index.tsx 与 client/types.ts 是类型参考与迁移记录，不参与安装。",
+  "clientNotes": "手写 `window.__ModuleLoader__.load({ id, inject, apply, factory })` 模块，无构建步骤。client/index.tsx 与 client/types.ts 是类型参考与迁移记录，不参与安装。 mnemonTaskAgent 走 configEditor 写入，不进 settings 写入路径。",
   "namespace": "default-model-lock",
   "settingsSection": {
     "slot": "settings.section",
     "registration": "ctx.slots.inject('settings.section', () => ctx.slots.register({ name, id, order, label, inject }, Component))",
     "transport": "ctx.remote.session.modelCatalog() -> Typert { ok, value }",
-    "writePath": "ctx.configForms.get('default-model-lock').mutate(ops, revision)"
+    "writePath": "ctx.configForms.get('default-model-lock').mutate(ops, revision)；mnemonTaskAgent 由 core.mjs 经 ctx.get('configEditor').edit() 镜像到 mnemon 插件配置"
   },
   "docs": [
     "README.md",
@@ -28,7 +28,12 @@
     "enabled": "boolean",
     "provider": "string",
     "model": "string",
-    "reasoningEffort": "string (empty omitted)"
+    "reasoningEffort": "string (empty omitted)",
+    "mnemonTaskAgent": {
+      "enabled": "boolean",
+      "provider": "string",
+      "model": "string"
+    }
   },
   "desktop": ">=0.2.1-rc.2"
 }

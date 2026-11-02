@@ -21,6 +21,103 @@ export function readPolicy(config) {
   return { enabled: true, selection: { provider, model, ...(effort === '' ? {} : { reasoningEffort: effort }) } };
 }
 
+/** Unwrap one reactive config field (or pass a plain value through). */
+function readField(value) {
+  return value !== null && typeof value === 'object' && typeof value.get === 'function' ? value.get() : value;
+}
+
+const MNEMON_ENTRY_ID = 'mnemon';
+
+/** Resolve the locked mnemon route, or undefined when the switch is off/incomplete. */
+export function mnemonPlan(config) {
+  const group = readField(config?.mnemonTaskAgent);
+  if (group === null || typeof group !== 'object' || readField(group.enabled) !== true) return undefined;
+  const provider = readField(group.provider);
+  const model = readField(group.model);
+  if (typeof provider !== 'string' || !provider.trim() || typeof model !== 'string' || !model.trim()) return undefined;
+  return { mode: 'fixed', provider: provider.trim(), model: model.trim() };
+}
+
+/**
+ * Intercept configuration reads of the mnemon entry and force the locked route.
+ *
+ * This is the in-memory half of the lock: whatever the profile file or mnemon's
+ * own settings page says, the value mnemon actually receives is the locked one.
+ * A listener on the root context sees every plugin's config waterfall, and the
+ * dispatch binds `this` to the fiber being configured, so one comparison decides
+ * whether this read belongs to mnemon.
+ */
+export function installMnemonGuard(ctx, config) {
+  const root = ctx.root ?? ctx;
+  if (root === null || typeof root !== 'object' || typeof root.on !== 'function') return;
+  let warned = false;
+  ctx.effect(() => {
+    const dispose = root.on('internal/config', function (raw, next) {
+      const value = next();
+      // `this` is the fiber being configured; only the mnemon entry is ours to rewrite.
+      if (this?.entry?.options?.id !== MNEMON_ENTRY_ID) return value;
+      const plan = mnemonPlan(config);
+      if (plan === undefined) return value;
+      if (value === null || typeof value !== 'object') return value;
+      const current = value.taskAgentModel;
+      if (current && current.mode === plan.mode && current.provider === plan.provider && current.model === plan.model) return value;
+      if (!warned) {
+        warned = true;
+        console.warn(`[default-model-lock] mnemon 配置里的任务代理模型与锁定值不同（${current?.provider ?? '空'}/${current?.model ?? '空'}），已按锁定值 ${plan.provider}/${plan.model} 运行。`);
+      }
+      return { ...value, taskAgentModel: { ...(current !== null && typeof current === 'object' ? current : {}), ...plan } };
+    });
+    return () => {
+      if (typeof dispose === 'function') dispose();
+    };
+  }, 'default-model-lock: mnemon config guard');
+}
+
+/**
+ * Mirror the mnemon task-agent route into mnemon's own plugin config.
+ *
+ * mnemon's `taskAgentModel` is not a volatile settings field, so the settings
+ * form cannot write it; `configEditor` can. The write only happens when the
+ * stored value differs, so the profile reconcile each write triggers cannot
+ * loop back into another write.
+ */
+export function installMnemonTaskAgent(ctx, config) {
+  ctx.inject(['configEditor'], (child) => {
+    let writing = false;
+    const applyPlan = async (plan) => {
+      if (writing) return;
+      const editor = child.get('configEditor');
+      if (!editor || typeof editor.edit !== 'function' || typeof editor.entries !== 'function') return;
+      const entry = editor.entries().find((candidate) => candidate?.options?.id === MNEMON_ENTRY_ID);
+      if (!entry) return;
+      const current = entry.options?.config?.taskAgentModel;
+      if (current && current.mode === plan.mode && current.provider === plan.provider && current.model === plan.model) return;
+      writing = true;
+      try {
+        // Keep any sibling key mnemon's own schema already carries (e.g. followConversation).
+        await editor.edit(entry, (raw) => {
+          const config = raw !== null && typeof raw === 'object' ? raw : {};
+          const base = config.taskAgentModel !== null && typeof config.taskAgentModel === 'object' ? config.taskAgentModel : {};
+          return { ...config, taskAgentModel: { ...base, ...plan } };
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        console.warn(`[default-model-lock] 写入 mnemon taskAgentModel 失败：${message}`);
+      } finally {
+        writing = false;
+      }
+    };
+    child.effect(() => {
+      // Reading the reactive fields is what subscribes this effect to form edits.
+      const plan = mnemonPlan(config);
+      if (plan === undefined) return;
+      // Yield the current reconcile before writing config from inside a plugin.
+      const timer = setTimeout(() => void applyPlan(plan), 800);
+      return () => clearTimeout(timer);
+    });
+  });
+}
+
 const installations = new WeakMap();
 
 export function installLock(ctx, config, originalSymbol) {

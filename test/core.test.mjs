@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import os from 'node:os';
 import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { installLock, readPolicy } from '../core.mjs';
+import { installLock, readPolicy, installMnemonTaskAgent, installMnemonGuard, mnemonPlan } from '../core.mjs';
 const base = process.env.DSH_TEST_MODULES ?? join(os.homedir(), '.dsh', 'profiles', 'desktop', 'node_modules');
 const load = (pkg, entry = 'lib/index.js') => import(pathToFileURL(`${base}/@deepseek-ai/${pkg}/${entry}`).href);
 const { Context, symbols } = await load('cordis');
@@ -163,4 +163,112 @@ test('pre-existing queued saves are not cancelled, but later saves never enqueue
     assert.deepEqual(f.edits, [{ provider: 'queued', model: 'before-lock' }]);
     assert.equal(f.consumer.agentDefaultModel.currentSelection().model, 'locked-model');
   } finally { await f.cleanup(); }
+});
+
+/** Minimal context: inject() runs immediately and effect() keeps the disposer. */
+function fakeMnemonCtx(editor) {
+  const ctx = {
+    get: (name) => (name === 'configEditor' ? editor : undefined),
+    inject: (_names, fn) =>
+      fn({
+        get: (name) => (name === 'configEditor' ? editor : undefined),
+        effect: (run) => {
+          const dispose = run();
+          return dispose;
+        },
+      }),
+  };
+  return ctx;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+test('the mnemon task-agent route is mirrored into the mnemon entry exactly once', async () => {
+  const entry = { options: { id: 'mnemon', config: { keep: 1, taskAgentModel: { mode: 'inherit', provider: '', model: '' } } } };
+  const writes = [];
+  const editor = {
+    entries: () => [entry],
+    async edit(row, change) {
+      assert.equal(row, entry);
+      const next = change(row.options.config);
+      writes.push(next);
+      row.options.config = next;
+    },
+  };
+  const route = { mode: 'fixed', provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' };
+  const config = { mnemonTaskAgent: { get: () => ({ enabled: true, provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' }) } };
+
+  installMnemonTaskAgent(fakeMnemonCtx(editor), config);
+  await wait(900);
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].taskAgentModel, route);
+  assert.equal(writes[0].keep, 1, 'other mnemon config fields must survive the write');
+
+  // A second install over the already-mirrored value writes nothing.
+  installMnemonTaskAgent(fakeMnemonCtx(editor), config);
+  await wait(900);
+  assert.equal(writes.length, 1);
+});
+
+test('a disabled or half-filled mnemon block never writes', async () => {
+  const entry = { options: { id: 'mnemon', config: { taskAgentModel: { mode: 'inherit', provider: '', model: '' } } } };
+  const writes = [];
+  const editor = {
+    entries: () => [entry],
+    async edit(_row, change) {
+      writes.push(change(entry.options.config));
+      entry.options.config = writes[writes.length - 1];
+    },
+  };
+  for (const value of [
+    { enabled: false, provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' },
+    { enabled: true, provider: '', model: 'deepseek-v4.1-flash-1017' },
+    { enabled: true, provider: 'jiuge2', model: '' },
+  ]) {
+    installMnemonTaskAgent(fakeMnemonCtx(editor), { mnemonTaskAgent: { get: () => value } });
+  }
+  await wait(900);
+  assert.equal(writes.length, 0);
+});
+
+test('the locked mnemon route is forced on every config read of the mnemon entry', async () => {
+  const root = new Context();
+  const config = { mnemonTaskAgent: { get: () => ({ enabled: true, provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' }) } };
+  installMnemonGuard(root, config);
+
+  const mnemonFiber = { entry: { options: { id: 'mnemon' } } };
+  const otherFiber = { entry: { options: { id: 'some-other-plugin' } } };
+  const read = (fiber, raw) => root.events.waterfall(fiber, 'internal/config', raw, () => raw);
+
+  const foreign = read(mnemonFiber, { keep: 1, taskAgentModel: { mode: 'inherit' } });
+  assert.deepEqual(foreign.taskAgentModel, { mode: 'fixed', provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' });
+  assert.equal(foreign.keep, 1, 'unrelated config keys must survive the rewrite');
+
+  // Another plugin's config is never touched.
+  const untouched = read(otherFiber, { taskAgentModel: { mode: 'inherit' } });
+  assert.deepEqual(untouched.taskAgentModel, { mode: 'inherit' });
+
+  // An already-matching read is passed through as the same object.
+  const raw = { taskAgentModel: { mode: 'fixed', provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' } };
+  assert.equal(read(mnemonFiber, raw), raw);
+
+  // Sibling keys the schema carries (followConversation) are preserved.
+  const withSibling = read(mnemonFiber, { taskAgentModel: { mode: 'inherit', followConversation: true } });
+  assert.deepEqual(withSibling.taskAgentModel, { mode: 'fixed', provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017', followConversation: true });
+});
+
+test('the guard is inert while the mnemon switch is off or incomplete', async () => {
+  for (const value of [
+    { enabled: false, provider: 'jiuge2', model: 'deepseek-v4.1-flash-1017' },
+    { enabled: true, provider: '', model: 'deepseek-v4.1-flash-1017' },
+    undefined,
+  ]) {
+    const root = new Context();
+    const config = { mnemonTaskAgent: { get: () => value } };
+    assert.equal(mnemonPlan(config), undefined);
+    installMnemonGuard(root, config);
+    const raw = { taskAgentModel: { mode: 'inherit' } };
+    const mnemonFiber = { entry: { options: { id: 'mnemon' } } };
+    assert.equal(root.events.waterfall(mnemonFiber, 'internal/config', raw, () => raw), raw);
+  }
 });

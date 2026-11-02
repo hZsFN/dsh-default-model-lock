@@ -32,6 +32,18 @@ pwsh -File scripts/install-profile.ps1 -Profile "$env:USERPROFILE\.dsh\profiles\
 - 无效 provider/model **fail closed**：不猜、不 fallback、不写任何东西。
 - 只在加载了本插件的 profile 里生效。
 
+### 同时接管 mnemon 的任务代理模型
+
+设置页第二块「mnemon 任务代理」可以把 mnemon 插件（`dsh-mnemon`）的 `taskAgentModel` 一起纳入同一页管理，省得手改 `cordis.patch.yml`：
+
+- 与默认模型锁**互相独立**：主锁关着也能单开这一块。
+- 勾选后必须选好 provider + model（同样 fail closed：目录里没有就拒绝保存）。
+- 写的是 mnemon 插件自己的配置 `taskAgentModel = { mode: 'fixed', provider, model }`，落盘位置就是该 profile 的 `cordis.patch.yml`。
+- 走 `configEditor.edit()` 直接改插件配置，因为 mnemon 的 `taskAgentModel` 不是 settings volatile 字段，`settings.mutate` 写不进去。
+- 幂等：值没变就不写，profile reconcile 不会再触发一次写入（避免回环）。
+- **改不动**：另有一层纯内存拦截 —— 在 root 上监听 `internal/config`，mnemon 每次解析配置时把 `taskAgentModel` 换回锁定值。就算有人直接改 `cordis.patch.yml` 或从 mnemon 自己的设置页改，mnemon 实际拿到的仍是锁定路由（第一次拦到会打一行 warn）。这层不写盘。
+- 关闭只解除接管（把 `mnemonTaskAgent` 整块 `unset`），**不会回滚**已经写进 mnemon 的 `taskAgentModel`。
+
 ## 拦截点
 
 包装 `@deepseek-ai/dsh-agent-default-model` 服务实例上的 `currentSelection()` 与 `saveSelection()`：
@@ -58,12 +70,12 @@ pwsh -File scripts/install-profile.ps1 -Profile "$env:USERPROFILE\.dsh\profiles\
 
 ```
 index.js               插件入口 + Config schema（volatile 字段）
-core.mjs               锁的实现（服务实例方法包装）
+core.mjs               锁的实现（服务实例方法包装）+ mnemon 任务代理镜像
 lib/client.js          客户端产物：手写 __ModuleLoader__ 模块（无构建步骤）
 client/types.ts        真实 DSH 契约类型（参考，不参与安装）
 client/index.tsx       初稿的迁移记录（已废弃）
-test/core.test.mjs     后端 6 项：真 Cordis + 真 AgentDefaultModel
-test/client.test.mjs   前端 9 项：直接加载 lib/client.js
+test/core.test.mjs     后端 10 项：真 Cordis + 真 AgentDefaultModel + mnemon 镜像与拦截
+test/client.test.mjs   前端 10 项：直接加载 lib/client.js
 scripts/install-profile.ps1    装进 profile（默认 dry-run，自动备份）
 scripts/restore-backup.ps1     按备份回滚（只删 junction，不删源码）
 scripts/isolation-probe.mjs    隔离验证探针（独立 DSH_HOME + 3199）
@@ -74,7 +86,7 @@ docs/INSTALL.md        安装、边界与隔离验证结果
 
 ```bash
 npm run check   # node --check：骨架与产物语法
-npm test        # 15 项全绿
+npm test        # 20 项全绿
 ```
 
 ## 兼容性与边界

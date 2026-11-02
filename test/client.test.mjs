@@ -235,7 +235,7 @@ test('a saved model that is no longer in the catalog is reported, never replaced
   store.ensureCatalog();
   await flush();
   const state = store.getState();
-  assert.deepEqual(state.config, { enabled: true, provider: 'gone', model: 'vanished', reasoningEffort: 'high' });
+  assert.deepEqual(state.config, { enabled: true, provider: 'gone', model: 'vanished', reasoningEffort: 'high', mnemonTaskAgent: { enabled: false, provider: '', model: '' } });
   assert.deepEqual(state.draft, state.config, 'the draft mirrors the saved value until the user edits it');
   const availability = module.__internals.describeAvailability(state.catalog, state.config);
   assert.equal(availability.state, 'provider');
@@ -306,7 +306,7 @@ test('provider, model and effort stay linked, and a stale effort is not silently
   store.setDraft({ model: 'deepseek-chat' });
   store.setDraft({ reasoningEffort: 'high' });
   store.setDraft({ provider: 'mirror' });
-  assert.deepEqual(store.getState().draft, { enabled: false, provider: 'mirror', model: '', reasoningEffort: '' });
+  assert.deepEqual(store.getState().draft, { enabled: false, provider: 'mirror', model: '', reasoningEffort: '', mnemonTaskAgent: { enabled: false, provider: '', model: '' } });
   store.setDraft({ model: 'mirror-small' });
   assert.equal(store.getState().draft.model, 'mirror-small');
   store.setDraft({ model: 'deepseek-chat' });
@@ -344,7 +344,7 @@ test('the entry id fallback finds the namespace from a describe scan', async () 
         view: {
           namespaces: [
             { ns: 'ui-settings-general', schema: { type: 'object', dict: { welcomeNoticeVersion: { type: 'string' } } } },
-            { ns: 'renamed-entry', schema: { type: 'object', dict: { enabled: {}, provider: {}, model: {}, reasoningEffort: {} } } },
+            { ns: 'renamed-entry', schema: { type: 'object', dict: { enabled: {}, provider: {}, model: {}, reasoningEffort: {}, mnemonTaskAgent: {} } } },
           ],
         },
       }),
@@ -358,6 +358,52 @@ test('the entry id fallback finds the namespace from a describe scan', async () 
   module.apply(ctx.ctx);
   await flush();
   assert.deepEqual(seen, ['default-model-lock', 'renamed-entry']);
-  assert.equal(module.__internals.looksLikeThisPlugin({ dict: { provider: {}, model: {}, enabled: {}, reasoningEffort: {} } }), true);
+  assert.equal(module.__internals.looksLikeThisPlugin({ dict: { provider: {}, model: {}, enabled: {}, reasoningEffort: {}, mnemonTaskAgent: {} } }), true);
   assert.equal(module.__internals.looksLikeThisPlugin({ dict: { provider: {}, model: {} } }), false);
+});
+
+test('the mnemon task-agent block is planned independently of the main lock', () => {
+  const { module } = loadClient();
+  const { planMnemonOps, normalizeMnemon, planSave } = module.__internals;
+  const empty = normalizeMnemon(undefined);
+  const ready = { status: 'ready', value: CATALOG, error: null };
+
+  assert.deepEqual(normalizeMnemon({ enabled: true, provider: 'mirror', model: 'mirror-small' }), {
+    enabled: true,
+    provider: 'mirror',
+    model: 'mirror-small',
+  });
+
+  // Enabled without a provider is refused, never guessed.
+  assert.equal(planMnemonOps({ enabled: true, provider: '', model: '' }, empty, ready).ok, false);
+  assert.equal(planMnemonOps({ enabled: true, provider: 'mirror', model: '' }, empty, ready).ok, false);
+  // A route outside the live catalog is refused as well.
+  assert.equal(planMnemonOps({ enabled: true, provider: 'ghost', model: 'x' }, empty, ready).ok, false);
+  assert.equal(planMnemonOps({ enabled: true, provider: 'mirror', model: 'ghost' }, empty, ready).ok, false);
+
+  // Enabling writes every field once.
+  const enabling = planMnemonOps({ enabled: true, provider: 'mirror', model: 'mirror-small' }, empty, ready);
+  assert.equal(enabling.ok, true);
+  assert.deepEqual(enabling.ops, [
+    { op: 'set', path: ['mnemonTaskAgent', 'enabled'], value: true },
+    { op: 'set', path: ['mnemonTaskAgent', 'provider'], value: 'mirror' },
+    { op: 'set', path: ['mnemonTaskAgent', 'model'], value: 'mirror-small' },
+  ]);
+
+  // Re-saving the same route produces no ops at all.
+  const saved = normalizeMnemon({ enabled: true, provider: 'mirror', model: 'mirror-small' });
+  assert.deepEqual(planMnemonOps(saved, saved, ready).ops, []);
+
+  // Disabling drops the whole block, so the next read starts clean.
+  const disabling = planMnemonOps(empty, saved, ready);
+  assert.deepEqual(disabling.ops, [{ op: 'unset', path: ['mnemonTaskAgent'] }]);
+
+  // A master lock that is off still carries the mnemon ops through planSave.
+  const plan = planSave(
+    { enabled: false, provider: '', model: '', reasoningEffort: '', mnemonTaskAgent: { enabled: true, provider: 'mirror', model: 'mirror-small' } },
+    ready,
+    { enabled: false, provider: '', model: '', reasoningEffort: '', mnemonTaskAgent: empty },
+  );
+  assert.equal(plan.ok, true);
+  assert.deepEqual(plan.ops.map((op) => op.path.join('.')), ['mnemonTaskAgent.enabled', 'mnemonTaskAgent.provider', 'mnemonTaskAgent.model']);
 });

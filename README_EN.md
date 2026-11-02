@@ -33,6 +33,18 @@ Uninstall and restore steps: [docs/INSTALL.md](docs/INSTALL.md).
 - An invalid provider/model **fails closed**: no guessing, no fallback, no write.
 - Effective only in profiles that load this plugin.
 
+### Managing mnemon's task-agent model too
+
+The second card on the settings page, "mnemon task agent", brings `dsh-mnemon`'s `taskAgentModel` under the same page so it no longer needs a hand edit of `cordis.patch.yml`:
+
+- **Independent of the default-model lock**: it can be managed while the main lock is off.
+- Enabling requires a concrete provider and model (also fail closed: a route the catalog does not contain is refused).
+- It writes mnemon's own plugin config `taskAgentModel = { mode: 'fixed', provider, model }`, persisted in the profile's `cordis.patch.yml`.
+- The write goes through `configEditor.edit()` because mnemon's `taskAgentModel` is not a volatile settings field, so `settings.mutate` cannot reach it.
+- Idempotent: an unchanged value writes nothing, so the profile reconcile a write triggers cannot loop back into another write.
+- **Tamper-proof**: a second, in-memory layer listens on `internal/config` at the root context and swaps the locked route back in every time mnemon resolves its config. Editing `cordis.patch.yml` by hand or changing the value on mnemon's own settings page does not reach the model mnemon actually runs (the first blocked difference logs a warning). This layer writes nothing.
+- Disabling only stops managing it (the whole `mnemonTaskAgent` block is `unset`); it **never rolls back** a value already written into mnemon.
+
 ## Where it intercepts
 
 It wraps `currentSelection()` and `saveSelection()` on the `@deepseek-ai/dsh-agent-default-model` service *instance*:
@@ -59,12 +71,12 @@ The full chain has been exercised on a real Electron carrier with an isolated `D
 
 ```
 index.js               entry point + Config schema (volatile fields)
-core.mjs               the lock (service-instance method wrapping)
+core.mjs               the lock (service-instance method wrapping) + mnemon mirror
 lib/client.js          client artifact: hand-written __ModuleLoader__ module
 client/types.ts        verified DSH contract types (reference only)
 client/index.tsx       migration notes for the abandoned draft
-test/core.test.mjs     6 backend tests: real Cordis + real AgentDefaultModel
-test/client.test.mjs   9 frontend tests: load lib/client.js directly
+test/core.test.mjs     10 backend tests: real Cordis + real AgentDefaultModel + mnemon mirror and guard
+test/client.test.mjs   10 frontend tests: load lib/client.js directly
 scripts/install-profile.ps1    install into a profile (dry-run by default, auto-backup)
 scripts/restore-backup.ps1     rollback from backup (removes the junction only)
 scripts/isolation-probe.mjs    isolation probe (own DSH_HOME + port 3199)
@@ -75,7 +87,7 @@ docs/INSTALL.md        install, limits, and isolation results
 
 ```bash
 npm run check   # node --check over the runtime and the client artifact
-npm test        # 15 tests, all green
+npm test        # 20 tests, all green
 ```
 
 ## Compatibility and limits

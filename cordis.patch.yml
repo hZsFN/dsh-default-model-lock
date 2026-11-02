@@ -6,3 +6,7 @@
         provider: ''
         model: ''
         reasoningEffort: ''
+        mnemonTaskAgent:
+          enabled: false
+          provider: ''
+          model: ''
