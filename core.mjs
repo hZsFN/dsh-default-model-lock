@@ -48,7 +48,7 @@ export function mnemonPlan(config) {
  * whether this read belongs to mnemon.
  */
 export function installMnemonGuard(ctx, config) {
-  const root = ctx.root ?? ctx;
+  const root = resolveRoot(ctx);
   if (root === null || typeof root !== 'object' || typeof root.on !== 'function') return;
   let warned = false;
   ctx.effect(() => {
@@ -71,6 +71,32 @@ export function installMnemonGuard(ctx, config) {
       if (typeof dispose === 'function') dispose();
     };
   }, 'default-model-lock: mnemon config guard');
+}
+
+/**
+ * Resolve the root context.
+ *
+ * dsh 0.3.0 (Cordis 4.0.0-rc.12) removed `ctx.root`: reading it without an
+ * `inject` declaration throws `cannot get property "root" without inject`.
+ * The root context is the `Context.root` symbol, readable from plain JS as
+ * `Symbol.for('cordis.root')`. Older 0.2.x runtimes keep `ctx.root`.
+ */
+function resolveRoot(ctx) {
+  // 0.3.x: the symbol is the only way to reach the root context.
+  try {
+    const root = ctx[Symbol.for('cordis.root')];
+    if (root) return root;
+  } catch {
+    // Older/newer runtime without the symbol.
+  }
+  // 0.2.x compatibility: the property accessor still resolves fine there.
+  try {
+    const root = ctx.root;
+    if (root) return root;
+  } catch {
+    // 0.3.x throws when the symbol lookup failed too.
+  }
+  return ctx;
 }
 
 /**
