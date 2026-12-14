@@ -115,13 +115,17 @@ test('entry schema defaults disabled; real volatile updates use exact supplied I
   try {
     const plugin = await f.ctx.plugin(entryPlugin, {});
     assert.equal(plugin.state, 2);
-    assert.equal(plugin.config.enabled.get(), false);
+    // Cordis 4.2 (dsh 0.3.x) keeps the raw user config on `config` and exposes
+    // the schema-resolved volatile fields on `effectiveConfig`; 4.0.x had them
+    // directly on `config`.
+    const cfg = plugin.effectiveConfig ?? plugin.config;
+    assert.equal(cfg.enabled.get(), false);
     assert.equal(f.consumer.agentDefaultModel.currentSelection().model, 'original-model');
     // Same synchronous batch as Loader._commitVolatile; no awaiting between fields.
-    updateVolatile(plugin.config.provider, createVolatile('not-a-catalog-provider'));
-    updateVolatile(plugin.config.model, createVolatile('exact-unknown-model'));
-    updateVolatile(plugin.config.reasoningEffort, createVolatile(''));
-    updateVolatile(plugin.config.enabled, createVolatile(true));
+    updateVolatile(cfg.provider, createVolatile('not-a-catalog-provider'));
+    updateVolatile(cfg.model, createVolatile('exact-unknown-model'));
+    updateVolatile(cfg.reasoningEffort, createVolatile(''));
+    updateVolatile(cfg.enabled, createVolatile(true));
     assert.deepEqual(f.consumer.get('agentDefaultModel').currentSelection(), {
       provider: 'not-a-catalog-provider', model: 'exact-unknown-model',
     });
