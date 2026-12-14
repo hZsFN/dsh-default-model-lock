@@ -12,11 +12,11 @@
   "files": [
     "index.js",
     "core.mjs",
-    "lib",
+    "lib/client.js",
     "cordis.patch.yml",
     "README.md",
     "README_EN.md",
-    "docs"
+    "docs/INSTALL.md"
   ],
   "engines": {
     "node": ">=22.19.0"
