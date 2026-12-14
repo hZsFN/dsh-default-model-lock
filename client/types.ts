@@ -88,7 +88,7 @@ export interface ModelCatalogFailure {
   message: string
 }
 
-/** Value of `ctx.remote.session.modelCatalog()`. */
+/** Value of `ctx.remote.models.catalog()` (dsh >= 0.2.3-alpha.3; was `remote.session.modelCatalog()`). */
 export interface ModelCatalog {
   default: ModelSelection
   /** Provider routes with at least one currently available catalog model. */
@@ -119,8 +119,8 @@ export interface DefaultModelLockClientContext {
     }
   }
   remote: {
-    session: {
-      modelCatalog(): Promise<TypertResult<ModelCatalog>>
+    models: {
+      catalog(): Promise<TypertResult<ModelCatalog>>
     }
   }
   slots: {

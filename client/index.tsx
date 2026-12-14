@@ -12,8 +12,9 @@
  *
  * 1. `inject = ['slots', 'configForms', 'modelCatalog']`
  *    → there is no `ctx.modelCatalog`. The catalog is a Host remote call:
- *      `await ctx.remote.session.modelCatalog()`, so the client face is
- *      `['slots', 'remote', 'remote.session', 'configForms']`.
+ *      `await ctx.remote.models.catalog()` (0.2.1-rc.2 called it
+ *      `remote.session.modelCatalog()`; moved in dsh 0.2.3-alpha.3), so the
+ *      client face is `['slots', 'remote', 'remote.models', 'configForms']`.
  *
  * 2. `ctx.modelCatalog.getSnapshot()` handed over `{ providers: [...] }`
  *    → the response is a Typert envelope. Check `response.ok === true` first,

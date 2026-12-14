@@ -55,7 +55,7 @@ It wraps `currentSelection()` and `saveSelection()` on the `@deepseek-ai/dsh-age
 
 ## Settings page
 
-Registered on the `settings.section` slot through `ctx.slots.inject`, reading the real catalog: `ctx.remote.session.modelCatalog()` → Typert `{ ok, value }` → `{ groups[{ id, name, models[{ id, name, reasoning: { efforts[{ id, name }], defaultEffort } }] }] }`.
+Registered on the `settings.section` slot through `ctx.slots.inject`, reading the real catalog: `ctx.remote.models.catalog()` → Typert `{ ok, value }` → `{ groups[{ id, name, models[{ id, name, reasoning: { efforts[{ id, name }], defaultEffort } }] }] }`.
 
 - Linked provider → model → effort selects, listing only what the catalog actually contains.
 - One atomic `mutate(ops, revision)` per save, using `SettingsPathOpView` operations fenced by the namespace revision.

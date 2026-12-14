@@ -12,7 +12,7 @@
   "settingsSection": {
     "slot": "settings.section",
     "registration": "ctx.slots.inject('settings.section', () => ctx.slots.register({ name, id, order, label, inject }, Component))",
-    "transport": "ctx.remote.session.modelCatalog() -> Typert { ok, value }",
+    "transport": "ctx.remote.models.catalog() -> Typert { ok, value }",
     "writePath": "ctx.configForms.get('default-model-lock').mutate(ops, revision)；mnemonTaskAgent 由 core.mjs 经 ctx.get('configEditor').edit() 镜像到 mnemon 插件配置"
   },
   "docs": [

@@ -54,7 +54,7 @@ pwsh -File scripts/install-profile.ps1 -Profile "$env:USERPROFILE\.dsh\profiles\
 
 ## 设置页
 
-`settings.section` 槽位注册（经 `ctx.slots.inject`），页面读真实目录：`ctx.remote.session.modelCatalog()` → Typert `{ ok, value }` → `{ groups[{ id, name, models[{ id, name, reasoning: { efforts[{ id, name }], defaultEffort } }] }] }`。
+`settings.section` 槽位注册（经 `ctx.slots.inject`），页面读真实目录：`ctx.remote.models.catalog()` → Typert `{ ok, value }` → `{ groups[{ id, name, models[{ id, name, reasoning: { efforts[{ id, name }], defaultEffort } }] }] }`。
 
 - provider → model → effort 三级联动，只显示目录里真实存在的东西。
 - 保存走一次原子 `mutate(ops, revision)`，`SettingsPathOpView` 操作，带 revision fence。

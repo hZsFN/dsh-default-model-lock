@@ -114,7 +114,7 @@ function makeCtx({ form, catalog = async () => ({ ok: true, value: CATALOG }), d
   const registers = [];
   const injected = [];
   const effects = [];
-  const calls = { modelCatalog: 0 };
+  const calls = { catalog: 0 };
   const ctx = {
     slots: {
       inject(name, callback) {
@@ -135,9 +135,9 @@ function makeCtx({ form, catalog = async () => ({ ok: true, value: CATALOG }), d
       describe: describe ?? (() => ({ ensure: async () => {}, getSnapshot: () => ({ status: 'ready', view: { namespaces: [] } }) })),
     },
     remote: {
-      session: {
-        async modelCatalog() {
-          calls.modelCatalog += 1;
+      models: {
+        async catalog() {
+          calls.catalog += 1;
           return catalog();
         },
       },
@@ -157,7 +157,7 @@ test('client registers the settings section through slots.inject with the real o
   const { module } = loadClient();
   const form = makeForm();
   const { ctx, registers, injected } = makeCtx({ form });
-  assert.deepEqual(module.inject, ['slots', 'remote', 'remote.session', 'configForms']);
+  assert.deepEqual(module.inject, ['slots', 'remote', 'remote.models', 'configForms']);
   module.apply(ctx);
   assert.deepEqual(injected, ['settings.section']);
   assert.equal(registers.length, 1);
@@ -173,7 +173,7 @@ test('client registers the settings section through slots.inject with the real o
   assert.equal(typeof props.store.getState, 'function');
 });
 
-test('catalog comes from remote.session.modelCatalog() wrapped in a Typert response', async () => {
+test('catalog comes from remote.models.catalog() wrapped in a Typert response', async () => {
   const { module } = loadClient();
   const form = makeForm();
   const { ctx, registers, calls } = makeCtx({ form });
@@ -182,7 +182,7 @@ test('catalog comes from remote.session.modelCatalog() wrapped in a Typert respo
   assert.equal(store.getState().catalog.status, 'idle', 'the catalog read stays lazy until the section renders');
   store.ensureCatalog();
   await flush();
-  assert.equal(calls.modelCatalog, 1);
+  assert.equal(calls.catalog, 1);
   const catalog = store.getState().catalog;
   assert.equal(catalog.status, 'ready');
   assert.deepEqual(catalog.value, CATALOG);
